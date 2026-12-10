@@ -183,7 +183,7 @@ Decisiones tomadas (2026-12-10):
   - 🧑 Generar el secreto (`openssl rand -hex 32`) y guardarlo en tu gestor de contraseñas.
   - Hasta el sync nocturno, lanzarlo a mano:
     `curl -X POST -H "Authorization: Bearer $SYNC_SECRET" http://localhost:8000/strava/sync`
-- [ ] T4.4 — Base de datos en Neon + migraciones (`chore/neon-setup`; el PR solo actualiza docs/README)
+- [x] T4.4 — Base de datos en Neon + migraciones (`chore/neon-setup`; el PR solo actualiza docs/README)
   - 🧑 Crear la cuenta y el proyecto en Neon (región AWS eu-central-1, Postgres 16 como en local). Copiar las dos
     cadenas: pooled y directa. Cambiar el esquema a `postgresql+psycopg://`.
   - 🧑/🤖 Desde el Mac: `DATABASE_URL=<pooled> DATABASE_URL_UNPOOLED=<directa> uv run alembic upgrade head`
