@@ -174,13 +174,15 @@ Decisiones tomadas (2026-12-10):
     PgBouncer en modo transacción). `alembic/env.py`: usar `DATABASE_URL_UNPOOLED` si existe y, si no,
     `database_url`. Actualizar `.env.example`.
   - 🤖 Test de que `/health` sigue funcionando con la nueva config. Docker compose local sigue funcionando.
-- [ ] T4.3 — Proteger `POST /strava/sync` y quitar el auto-sync del frontend (`feat/protect-sync`)
+- [x] T4.3 — Proteger `POST /strava/sync` y quitar el auto-sync del frontend (`feat/protect-sync`)
   - 🤖 Dependencia FastAPI que compara `Authorization: Bearer <SYNC_SECRET>` (con `secrets.compare_digest`) y
     devuelve 401 si no coincide. Tests de pytest para 401/200 (sync mockeado). `sync_secret` es opcional desde
     T4.2: si no está configurado, el endpoint también devuelve 401.
   - 🤖 Frontend: quitar la llamada a `syncStravaActivities()` del `useEffect` de `App.tsx` y borrar
     `api/strava.ts` (y su tipo) si queda sin uso.
   - 🧑 Generar el secreto (`openssl rand -hex 32`) y guardarlo en tu gestor de contraseñas.
+  - Hasta el sync nocturno, lanzarlo a mano:
+    `curl -X POST -H "Authorization: Bearer $SYNC_SECRET" http://localhost:8000/strava/sync`
 - [ ] T4.4 — Base de datos en Neon + migraciones (`chore/neon-setup`; el PR solo actualiza docs/README)
   - 🧑 Crear la cuenta y el proyecto en Neon (región AWS eu-central-1, Postgres 16 como en local). Copiar las dos
     cadenas: pooled y directa. Cambiar el esquema a `postgresql+psycopg://`.
