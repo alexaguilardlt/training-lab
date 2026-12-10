@@ -24,7 +24,4 @@ jobs:
               run: uv sync --frozen
 
             - name: Ejecutar tests
-              env:
-                STRAVA_CLIENT_ID: test_client_id
-                STRAVA_CLIENT_SECRET: test_client_secret
               run: uv run --frozen pytest

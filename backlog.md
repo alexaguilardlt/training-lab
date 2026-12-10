@@ -167,7 +167,7 @@ Decisiones tomadas (2026-12-10):
   - 🤖 `backend/Dockerfile` con uv (`uv sync --frozen --no-dev`). CI con `astral-sh/setup-uv` + `uv sync` +
     `uv run pytest`.
   - Verificación: `uv run pytest` en local, `docker compose up --build` levanta `/health` y el CI del PR en verde.
-- [ ] T4.2 — Configuración lista para la nube (`refactor/cloud-config`)
+- [x] T4.2 — Configuración lista para la nube (`refactor/cloud-config`)
   - 🤖 `config.py`: `database_url` obligatoria (sin el default con contraseña `admin1234`), `cors_origins` como
     lista desde env, `sync_secret` y `redirect_uri` con default a `localhost`. `main.py`: CORS desde
     `settings.cors_origins`. `database.py`: `NullPool` + `connect_args={"prepare_threshold": None}` (psycopg 3 +
@@ -176,14 +176,16 @@ Decisiones tomadas (2026-12-10):
   - 🤖 Test de que `/health` sigue funcionando con la nueva config. Docker compose local sigue funcionando.
 - [ ] T4.3 — Proteger `POST /strava/sync` y quitar el auto-sync del frontend (`feat/protect-sync`)
   - 🤖 Dependencia FastAPI que compara `Authorization: Bearer <SYNC_SECRET>` (con `secrets.compare_digest`) y
-    devuelve 401 si no coincide. Tests de pytest para 401/200 (sync mockeado).
+    devuelve 401 si no coincide. Tests de pytest para 401/200 (sync mockeado). `sync_secret` es opcional desde
+    T4.2: si no está configurado, el endpoint también devuelve 401.
   - 🤖 Frontend: quitar la llamada a `syncStravaActivities()` del `useEffect` de `App.tsx` y borrar
     `api/strava.ts` (y su tipo) si queda sin uso.
   - 🧑 Generar el secreto (`openssl rand -hex 32`) y guardarlo en tu gestor de contraseñas.
 - [ ] T4.4 — Base de datos en Neon + migraciones (`chore/neon-setup`; el PR solo actualiza docs/README)
   - 🧑 Crear la cuenta y el proyecto en Neon (región AWS eu-central-1, Postgres 16 como en local). Copiar las dos
     cadenas: pooled y directa. Cambiar el esquema a `postgresql+psycopg://`.
-  - 🧑/🤖 Desde el Mac: `DATABASE_URL_UNPOOLED=... uv run alembic upgrade head`. Verificar con `psql` (`\dt`):
+  - 🧑/🤖 Desde el Mac: `DATABASE_URL=<pooled> DATABASE_URL_UNPOOLED=<directa> uv run alembic upgrade head`
+    (`DATABASE_URL` es obligatoria aunque solo se migre: `env.py` importa `app.database`). Verificar con `psql` (`\dt`):
     `strava_accounts`, `activities` y `alembic_version`.
 - [ ] T4.5 — Backend en Vercel (`feat/vercel-backend`)
   - 🤖 `[tool.vercel] entrypoint = "app.main:app"` en `pyproject.toml`. `backend/vercel.json` con

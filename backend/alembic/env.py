@@ -1,12 +1,9 @@
 from logging.config import fileConfig
 
-from sqlalchemy import engine_from_config
-from sqlalchemy import pool
-
 from alembic import context
-
-from app.database import Base
 from app import models  # noqa: F401 - necesario para que la clase StravaAccount se registre en Base.metadata
+from app.database import Base
+from sqlalchemy import engine_from_config, pool
 
 # this is the Alembic Config object, which provides
 # access to the values within the .ini file in use.
@@ -63,7 +60,11 @@ def run_migrations_online() -> None:
     """
 
     from app.config import settings
-    config.set_main_option("sqlalchemy.url", settings.database_url)
+
+    # Migrations need a direct connection: PgBouncer in transaction mode breaks DDL sessions.
+    url = settings.database_url_unpooled or settings.database_url
+    # set_main_option goes through configparser, which treats "%" as interpolation.
+    config.set_main_option("sqlalchemy.url", url.replace("%", "%%"))
 
     connectable = engine_from_config(
         config.get_section(config.config_ini_section, {}),
@@ -72,9 +73,7 @@ def run_migrations_online() -> None:
     )
 
     with connectable.connect() as connection:
-        context.configure(
-            connection=connection, target_metadata=target_metadata
-        )
+        context.configure(connection=connection, target_metadata=target_metadata)
 
         with context.begin_transaction():
             context.run_migrations()
