@@ -160,7 +160,7 @@ Decisiones tomadas (2026-12-10):
   - 🤖 Borrar `.github/workflows/cd.yml`. Si no, cada merge a main deja un job esperando a un runner que ya no
     existe.
   - 🧑 GitHub → Settings → Actions → Runners: eliminar el runner `personal-server` (aparece offline).
-- [ ] T4.1 — Backend a uv (`chore/backend-uv`)
+- [x] T4.1 — Backend a uv (`chore/backend-uv`)
   - 🤖 `uv init --bare` en `backend/` y `uv add` de las dependencias directas (fastapi, sqlalchemy, alembic,
     psycopg[binary], pydantic-settings, httpx, uvicorn[standard]); `uv add --dev pytest`. Generar `uv.lock` y
     `.python-version` (3.12). Borrar `backend/requirements.txt` y el `requirements.txt` duplicado de la raíz.
