@@ -5,12 +5,13 @@ from sqlalchemy import func
 from app.database import get_db
 from app.models import StravaAccount, Activity
 from app.schemas import ActivityOut, DailyDistance, DailyTrainingLoad
+from app.security import require_sync_secret
 from app.services.strava import sync_activities
 from app.services.training_load import calculate_acwr
 
 router = APIRouter(prefix="/strava", tags=["strava"])
 
-@router.post("/sync")
+@router.post("/sync", dependencies=[Depends(require_sync_secret)])
 def sync_all_counts(db: Session = Depends(get_db)):
     accounts = db.query(StravaAccount).all()
     total_news = 0
