@@ -17,12 +17,16 @@ métricas de carga de entrenamiento. Autoalojada en Raspberry Pi, desplegada con
 
 ## Decisiones técnicas
 - Backend: Python — FastAPI (recomendado: async nativo, encaja bien con jobs de sync e ideal para exponer luego endpoints de analítica/ML)
-- Base de datos: PostgreSQL
+- Dependencias Python: uv (`pyproject.toml` + `uv.lock`), sustituye a `requirements.txt` (Sprint 4)
+- Base de datos: PostgreSQL — en producción, Neon (AWS eu-central-1). La app usa la cadena pooled (`-pooler`,
+  PgBouncer en modo transacción); Alembic usa la directa (`DATABASE_URL_UNPOOLED`)
 - Frontend: React (elegido por demanda de mercado laboral sobre Vue)
-- Contenedores: Docker + Docker Compose
-- CI/CD: GitHub Actions
-- Despliegue: Raspberry Pi — SSH ✅, Docker ✅. Runner self-hosted en la propia Pi (evita abrir puertos al router;
-  build nativo arm64 sin necesidad de multi-arch/QEMU)
+- Contenedores: Docker + Docker Compose — solo para desarrollo local desde el Sprint 4
+- CI/CD: GitHub Actions — CI (uv + pytest) en cada PR; CD: `alembic upgrade head` contra Neon → `vercel deploy
+  --prod` del backend; sync nocturno como workflow programado
+- Despliegue: Vercel (desde el Sprint 4, la Pi ya no existe). Dos proyectos: `frontend/` (Vite, integración Git
+  de Vercel) y `backend/` (FastAPI como Vercel Function en `fra1`, desplegado solo vía CLI desde Actions).
+  Histórico: Raspberry Pi con runner self-hosted (Sprints 0-3)
 - Fuentes de datos: Strava (conectado) + Coros (conectado), vía OAuth
 - Repo: empieza desde cero (se descarta el código de prueba que había en la Pi)
 
@@ -139,9 +143,119 @@ Objetivo: primera métrica de carga de entrenamiento, con tests desde el princip
   año como sí hacen la gráfica de ritmo y el heatmap — con 12 años de datos comprimidos, la gráfica es difícil
   de leer punto a punto. `useTrainingLoad`/el endpoint no soportan filtro de año todavía)
 
+## Sprint 4 — Migración a la nube (pendiente)
+Objetivo: sustituir la Raspberry Pi por Vercel (front + back) y Neon (Postgres), con migraciones y sync nocturno
+en GitHub Actions. Docker compose queda solo para desarrollo local. Cada tarea va en su propia rama y su propio PR.
+Leyenda: 🧑 = a mano (paneles, cuentas, secretos) · 🤖 = lo puede hacer Claude (código, workflows, verificación).
+
+Decisiones tomadas (2026-12-10):
+- `POST /strava/sync` protegido con `SYNC_SECRET` (header `Authorization: Bearer`). El frontend deja de sincronizar
+  al cargar (un secreto no puede ir en el bundle). Los GET de datos siguen públicos.
+- Backend: deploy con Vercel CLI desde Actions, **después** de `alembic upgrade head`. Auto-deploy por Git
+  desactivado en el proyecto backend. Frontend: integración Git de Vercel (no tiene migraciones).
+- Región: Neon en AWS eu-central-1 y Vercel Functions en `fra1`.
+- Carga inicial del histórico: script ejecutado desde el Mac contra Neon, reutilizando `sync_activities()`.
+
+- [ ] T4.0 — Neutralizar el CD de la Pi (`chore/disable-pi-cd`)
+  - 🤖 Borrar `.github/workflows/cd.yml`. Si no, cada merge a main deja un job esperando a un runner que ya no
+    existe.
+  - 🧑 GitHub → Settings → Actions → Runners: eliminar el runner `personal-server` (aparece offline).
+- [ ] T4.1 — Backend a uv (`chore/backend-uv`)
+  - 🤖 `uv init --bare` en `backend/` y `uv add` de las dependencias directas (fastapi, sqlalchemy, alembic,
+    psycopg[binary], pydantic-settings, httpx, uvicorn[standard]); `uv add --dev pytest`. Generar `uv.lock` y
+    `.python-version` (3.12). Borrar `backend/requirements.txt` y el `requirements.txt` duplicado de la raíz.
+  - 🤖 `backend/Dockerfile` con uv (`uv sync --frozen --no-dev`). CI con `astral-sh/setup-uv` + `uv sync` +
+    `uv run pytest`.
+  - Verificación: `uv run pytest` en local, `docker compose up --build` levanta `/health` y el CI del PR en verde.
+- [ ] T4.2 — Configuración lista para la nube (`refactor/cloud-config`)
+  - 🤖 `config.py`: `database_url` obligatoria (sin el default con contraseña `admin1234`), `cors_origins` como
+    lista desde env, `sync_secret` y `redirect_uri` con default a `localhost`. `main.py`: CORS desde
+    `settings.cors_origins`. `database.py`: `NullPool` + `connect_args={"prepare_threshold": None}` (psycopg 3 +
+    PgBouncer en modo transacción). `alembic/env.py`: usar `DATABASE_URL_UNPOOLED` si existe y, si no,
+    `database_url`. Actualizar `.env.example`.
+  - 🤖 Test de que `/health` sigue funcionando con la nueva config. Docker compose local sigue funcionando.
+- [ ] T4.3 — Proteger `POST /strava/sync` y quitar el auto-sync del frontend (`feat/protect-sync`)
+  - 🤖 Dependencia FastAPI que compara `Authorization: Bearer <SYNC_SECRET>` (con `secrets.compare_digest`) y
+    devuelve 401 si no coincide. Tests de pytest para 401/200 (sync mockeado).
+  - 🤖 Frontend: quitar la llamada a `syncStravaActivities()` del `useEffect` de `App.tsx` y borrar
+    `api/strava.ts` (y su tipo) si queda sin uso.
+  - 🧑 Generar el secreto (`openssl rand -hex 32`) y guardarlo en tu gestor de contraseñas.
+- [ ] T4.4 — Base de datos en Neon + migraciones (`chore/neon-setup`; el PR solo actualiza docs/README)
+  - 🧑 Crear la cuenta y el proyecto en Neon (región AWS eu-central-1, Postgres 16 como en local). Copiar las dos
+    cadenas: pooled y directa. Cambiar el esquema a `postgresql+psycopg://`.
+  - 🧑/🤖 Desde el Mac: `DATABASE_URL_UNPOOLED=... uv run alembic upgrade head`. Verificar con `psql` (`\dt`):
+    `strava_accounts`, `activities` y `alembic_version`.
+- [ ] T4.5 — Backend en Vercel (`feat/vercel-backend`)
+  - 🤖 `[tool.vercel] entrypoint = "app.main:app"` en `pyproject.toml`. `backend/vercel.json` con
+    `regions: ["fra1"]`, `maxDuration` (60 s basta para el sync incremental), `excludeFiles` (tests) y
+    `git.deploymentEnabled: false`.
+  - 🧑 Crear la cuenta de Vercel e importar el repo como proyecto `training-lab-api`, con Root Directory
+    `backend/`. Variables de entorno (Production): `DATABASE_URL` (pooled), `STRAVA_CLIENT_ID`,
+    `STRAVA_CLIENT_SECRET`, `REDIRECT_URI` (`https://<api>.vercel.app/auth/strava/callback`), `CORS_ORIGINS`,
+    `SYNC_SECRET`. Primer deploy a mano con `vercel deploy --prod` desde `backend/`.
+  - Verificación: `/health` 200, `/activities/` devuelve `[]` (BD vacía) y `/strava/sync` sin header da 401.
+- [ ] T4.6 — Redirect URI de Strava, reconexión OAuth y carga inicial (`feat/initial-sync-script`)
+  - 🧑 Strava → Settings → My API Application: cambiar "Authorization Callback Domain" de `personal-server.local`
+    al dominio de la API en Vercel. `localhost` sigue permitido para desarrollo.
+  - 🧑 Abrir `https://<api>/auth/strava/login` y autorizar. El token queda guardado en `strava_accounts` en Neon.
+  - 🤖 Script `backend/app/scripts/sync.py` (`uv run python -m app.scripts.sync`) que recorre las cuentas y llama a
+    `sync_activities()`, igual que el endpoint pero sin límite de tiempo. Lo ejecutas desde el Mac con
+    `DATABASE_URL` apuntando a Neon. Es idempotente: si se corta, se relanza.
+  - Verificación: unas 295 actividades en Neon; una segunda ejecución devuelve 0 nuevas.
+- [ ] T4.7 — Frontend en Vercel (`feat/vercel-frontend`)
+  - 🧑 Importar el repo como segundo proyecto, `training-lab`, con Root Directory `frontend/` (Vercel detecta
+    Vite). Variable de entorno `VITE_API_URL=https://<api>.vercel.app`, que se lee en build: si cambia, hay que
+    redeployar. Añadir la URL del front a `CORS_ORIGINS` del backend y redeployar el backend.
+  - 🤖 Revisar que no queda ninguna URL hardcodeada y que `pnpm build` pasa. Verificación en navegador con
+    Playwright: las tres gráficas cargan y no hay errores de CORS en consola.
+- [ ] T4.8 — Nuevo CD en GitHub Actions (`ci/vercel-cd`)
+  - 🤖 `cd.yml` para push a main, con `concurrency` para no solapar deploys. Job `migrate` (`setup-uv`,
+    `uv run alembic upgrade head` con el secret `DATABASE_URL_UNPOOLED`) → job `deploy-backend` (`needs: migrate`;
+    `vercel pull` + `vercel build --prod` + `vercel deploy --prebuilt --prod`) → smoke test con `curl -f /health`.
+  - 🧑 Crear un token en Vercel. GitHub Secrets: `VERCEL_TOKEN`, `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID` (backend) y
+    `DATABASE_URL_UNPOOLED`.
+  - Verificación: un PR trivial → merge → migración y deploy en verde → `/health` responde.
+- [ ] T4.9 — Sync nocturno programado (`ci/scheduled-sync`)
+  - 🤖 `.github/workflows/sync.yml`: `schedule: cron "0 2 * * *"` (UTC; equivale a 03:00 o 04:00 en España según
+    sea horario de invierno o de verano) + `workflow_dispatch`. Hace `curl -fsS --retry 3 -X POST -H
+    "Authorization: Bearer $SYNC_SECRET" $API_URL/strava/sync`.
+  - 🧑 GitHub Secrets: `SYNC_SECRET` y `API_URL`.
+  - Verificación: lanzarlo a mano con `workflow_dispatch` y ver la respuesta `{"actividades_nuevas": N}` en el log.
+- [ ] T4.10 — Limpieza de la Pi (`chore/remove-pi-leftovers`)
+  - 🤖 `docker-compose.yml` solo para desarrollo: quitar `restart: unless-stopped` y el build arg
+    `VITE_API_URL: http://personal-server.local:8000`. El servicio `frontend` (nginx) se quita, porque en local se
+    usa `pnpm dev`. Si quieres conservarlo, que apunte a `localhost`. Borrar `frontend/Dockerfile` si se quita el
+    servicio. Borrar `backend/app/_debug_refresh.py`. Comprobar con `grep` que no queda ningún `personal-server`
+    fuera de `backlog.md`. README: cómo arrancar en local y cómo se despliega ahora.
+
+Riesgos:
+- **Límite de 300 s por petición (Vercel Hobby):** el sync incremental tarda segundos, pero un sync tras meses sin
+  ejecutarse podría acercarse al límite. Mitigación: script del Mac (T4.6) para backfills.
+- **Prepared statements + PgBouncer:** sin `prepare_threshold=None` aparecen errores intermitentes del tipo
+  `prepared statement "_pg3_x" does not exist`.
+- **Migraciones por el pooler:** pueden fallar o colgarse. Siempre se usa la cadena directa.
+- **Cold starts:** Neon escala a cero y la Function arranca en frío. La primera carga del día puede tardar 1-3 s.
+- **Cron de GitHub:** puede retrasarse y en repos públicos se desactiva tras 60 días sin commits. GitHub avisa por
+  email: hay que reactivarlo a mano.
+- **Ventana sin CD:** entre T4.0 y T4.8 no hay deploy automático. Hasta T4.8, los deploys y las migraciones se
+  hacen a mano.
+- **API pública:** los GET exponen el historial de actividades a quien conozca la URL. Se acepta conscientemente
+  por ahora (datos no sensibles). Proteger la lectura sería otro sprint.
+- **Strava:** una app nueva tiene "athlete capacity" de 1, así que nadie más puede conectar su cuenta. Conviene
+  confirmarlo en el panel.
+- **Previews del frontend en Vercel:** apuntan a la API de producción y CORS las bloqueará (orígenes dinámicos).
+  Se aceptan rotas o se añade un patrón de previews más adelante.
+- **Secretos:** nunca en el repo. Viven en Vercel (runtime), en GitHub Secrets (CI) y en `backend/.env` local
+  (gitignored). `.env.example` se mantiene actualizado.
+
+Decisiones pendientes (no bloquean empezar):
+- Plan Hobby o Pro de Vercel. Hobby basta salvo que el sync necesite más de 300 s.
+- Conservar o no el servicio `frontend` (nginx) en docker compose local (T4.10). Recomendación: quitarlo.
+- Neon branching para PRs (BD efímera por PR): fuera de alcance, queda como idea futura.
+
 ## Definition of Done
 - Pasa lint + tests en CI
-- Se despliega solo a la Pi al mergear a main
+- Se despliega solo a Vercel al mergear a main (backend tras aplicar migraciones contra Neon)
 - Funciona de extremo a extremo (no solo en local)
 
 ## Registro de sincronización (Sync Log)
@@ -384,3 +498,13 @@ Objetivo: primera métrica de carga de entrenamiento, con tests desde el princip
   las otras dos gráficas — difícil de leer punto a punto a esa escala. Siguiente: decidir próximo bloque de
   trabajo (US5, seguir en Épica C con clasificación de sesiones/pulsaciones ahora que hay más contexto, filtro
   de año para esta gráfica, o Coros).
+- 2026-12-10 — **La Raspberry Pi ya no existe: planificado el Sprint 4 (migración a la nube).** Destino: Vercel
+  (dos proyectos, `frontend/` y `backend/` con FastAPI como Vercel Function) + Neon (Postgres) + GitHub Actions
+  (migraciones antes del deploy y sync nocturno programado). Los datos de la Pi se pierden: hay que reconectar
+  Strava por OAuth y recargar el histórico con un script desde el Mac. Decisiones: proteger `POST /strava/sync`
+  con un secreto y quitar el auto-sync del frontend (la API pasa a ser pública en internet, ya no solo LAN);
+  backend desplegado por CLI desde Actions para garantizar migración → deploy (sin auto-deploy por Git); región
+  Frankfurt para Neon y Vercel. Hallazgos de la documentación: Vercel Hobby limita cada petición a 300 s; Neon
+  recomienda la cadena directa (sin `-pooler`) para migraciones y la pooled para la app; psycopg 3 necesita
+  `prepare_threshold=None` detrás de PgBouncer en modo transacción. Backend migra de `requirements.txt` a uv.
+  Siguiente: T4.0 (retirar el `cd.yml` de la Pi).
