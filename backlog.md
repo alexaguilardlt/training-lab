@@ -156,7 +156,7 @@ Decisiones tomadas (2026-12-10):
 - Región: Neon en AWS eu-central-1 y Vercel Functions en `fra1`.
 - Carga inicial del histórico: script ejecutado desde el Mac contra Neon, reutilizando `sync_activities()`.
 
-- [ ] T4.0 — Neutralizar el CD de la Pi (`chore/disable-pi-cd`)
+- [x] T4.0 — Neutralizar el CD de la Pi (`chore/disable-pi-cd`)
   - 🤖 Borrar `.github/workflows/cd.yml`. Si no, cada merge a main deja un job esperando a un runner que ya no
     existe.
   - 🧑 GitHub → Settings → Actions → Runners: eliminar el runner `personal-server` (aparece offline).
